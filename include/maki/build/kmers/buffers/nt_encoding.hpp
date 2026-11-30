@@ -218,6 +218,9 @@ public:
   inline Span view() const {
     return Span(_data.data(), static_cast<size_t>(_num_cells));
   }
+  inline ndim::Span<uint8_t *> span() {
+    return {_data.data(), static_cast<size_t>(_num_cells)};
+  }
 };
 
 /**

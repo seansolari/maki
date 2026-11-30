@@ -64,6 +64,10 @@ ADD_TEST ("1kmer/ops/test_terminal_compare.cpp")
 # ADD_TEST ("build/colours/test_metacolours.cpp")
 # ADD_TEST ("build/colours/test_construct_registry.cpp")
 
+# ADD_TEST ("core/utils/test_wap_vector.cpp")
+# ADD_TEST ("core/graph/archive/test_counts.cpp")
+# ADD_TEST ("build/graph/test_counting_construct.cpp")
+
 # ADD_TEST ("build/archives/test_packed_array.cpp")
 # ADD_TEST ("build/archives/test_archive_basic.cpp")
 # ADD_TEST ("build/archives/test_archive_validation.cpp")
@@ -80,10 +84,6 @@ ADD_TEST ("1kmer/ops/test_terminal_compare.cpp")
 # ADD_TEST ("classify/interleave/test_elm_merge_small.cpp")
 # ADD_TEST ("classify/interleave/test_elm_merge_large.cpp")
 # ADD_TEST ("classify/interleave/test_merge.cpp")
-
-# ADD_TEST ("core/utils/test_wap_vector.cpp")
-# ADD_TEST ("core/graph/archive/test_counts.cpp")
-# ADD_TEST ("build/graph/test_counting_construct.cpp")
 
 # append executables in parent scope
 set (MAKI_EXECUTABLES ${MAKI_EXECUTABLES} PARENT_SCOPE)
