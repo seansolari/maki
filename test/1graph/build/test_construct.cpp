@@ -64,7 +64,7 @@ protected:
 
 TEST_F(EgidiGraphTests, SuffixFill_1) {
   // Construct graph
-  cdbg::construct(toView(genomes), MetaColours(std::move(c.ids)),
+  cdbg::construct(genomes, MetaColours(std::move(c.ids)),
                   {k, 1, out, 1});
 
   // Load graph
@@ -123,7 +123,7 @@ TEST_F(SmallFastaTests, SuffixFill_3) {
   std::size_t s = 3;
 
   // Construct graph
-  cdbg::construct(toView(genomes), MetaColours(std::move(c.ids)),
+  cdbg::construct(genomes, MetaColours(std::move(c.ids)),
                   {k, s, out, 1});
 
   // Load graph

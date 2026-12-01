@@ -49,6 +49,9 @@ ADD_TEST ("1suffix/test_suffix_count.cpp")
 ADD_TEST ("1suffix/test_suffix_table.cpp")
 ADD_TEST ("1suffix/test_suffix_gate.cpp")
 
+# kmer buffers
+
+ADD_TEST ("1kmer/serialise/test_buffer_value.cpp")
 ADD_TEST ("1kmer/serialise/test_kmer_buffer.cpp")
 ADD_TEST ("1kmer/serialise/test_terminal_buffer.cpp")
 
@@ -57,29 +60,31 @@ ADD_TEST ("1kmer/ops/test_terminal_sorting.cpp")
 ADD_TEST ("1kmer/ops/test_kmer_compare.cpp")
 ADD_TEST ("1kmer/ops/test_terminal_compare.cpp")
 
-# ADD_TEST ("build/suffixes/test_terminal_buffer.cpp")
-# ADD_TEST ("build/suffixes/test_sorting.cpp")
+# edge features
 
-# ADD_TEST ("build/colours/test_buffer_value.cpp")
-# ADD_TEST ("build/colours/test_metacolours.cpp")
-# ADD_TEST ("build/colours/test_construct_registry.cpp")
+ADD_TEST ("1graph/annot/colours/test_metacolours.cpp")
+ADD_TEST ("1graph/annot/colours/test_construct_registry.cpp")
 
-# ADD_TEST ("core/utils/test_wap_vector.cpp")
-# ADD_TEST ("core/graph/archive/test_counts.cpp")
-# ADD_TEST ("build/graph/test_counting_construct.cpp")
+ADD_TEST ("1graph/annot/counts/test_wap_vector.cpp")
+ADD_TEST ("1graph/annot/counts/test_counts.cpp")
 
-# ADD_TEST ("build/archives/test_packed_array.cpp")
-# ADD_TEST ("build/archives/test_archive_basic.cpp")
-# ADD_TEST ("build/archives/test_archive_validation.cpp")
-# ADD_TEST ("build/archives/test_sdsl_sinks.cpp")
-# ADD_TEST ("build/archives/test_bytearray_sink.cpp")
-# ADD_TEST ("build/archives/test_multisink_pipeline.cpp")
+ADD_TEST ("1graph/disk/test_packed_array.cpp")
+ADD_TEST ("1graph/disk/test_archive_basic.cpp")
+ADD_TEST ("1graph/disk/test_archive_validation.cpp")
+ADD_TEST ("1graph/disk/test_sdsl_sinks.cpp")
+ADD_TEST ("1graph/disk/test_bytearray_sink.cpp")
+ADD_TEST ("1graph/disk/test_multisink_pipeline.cpp")
 
-# ADD_TEST ("build/wm/test_wm_construct.cpp")
-# ADD_TEST ("build/graph/test_push.cpp")
-# ADD_TEST ("build/graph/test_construct.cpp")
+# graph construct and use
 
-# ADD_TEST ("core/graph/test_navigate.cpp")
+ADD_TEST ("1graph/build/test_wm_construct.cpp")
+ADD_TEST ("1graph/build/test_push.cpp")
+ADD_TEST ("1graph/build/test_construct.cpp")
+ADD_TEST ("1graph/build/test_counting_construct.cpp")
+
+ADD_TEST ("1graph/navigate/test_navigate.cpp")
+
+# graph comparison
 
 # ADD_TEST ("classify/interleave/test_elm_merge_small.cpp")
 # ADD_TEST ("classify/interleave/test_elm_merge_large.cpp")

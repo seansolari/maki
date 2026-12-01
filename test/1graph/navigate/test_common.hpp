@@ -7,7 +7,7 @@
 #include "gtest/gtest.h"
 
 #include "maki/build/graph/construct_cdbg.hpp"
-#include "maki/build/io/fasta.hpp"
+#include "maki/build/io/filter.hpp"
 #include "maki/core/graph/cdbg.hpp"
 #include "maki/core/utils/logging.hpp"
 
@@ -181,7 +181,7 @@ inline std::vector<Dna4Genome> ReadGenome(const std::string &data, Colours &c,
 
 inline void MakeGraph(const std::vector<Dna4Genome> &fna, Colours &c, size_t k,
                       size_t s, fs::path &bufferPath) {
-  cdbg::construct(toView(fna), std::move(c.ids),
+  cdbg::construct(fna, std::move(c.ids),
                   {k, s, bufferPath, 1});
 }
 

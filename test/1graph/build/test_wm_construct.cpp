@@ -1,6 +1,6 @@
 
 #include "maki/build/graph/wm/wm_construct.hpp"
-#include "maki/core/graph/cdbg.hpp"
+#include "maki/core/graph/base.hpp"
 #include "maki/core/utils/tempfile.hpp"
 #include <filesystem>
 #include <gtest/gtest.h>

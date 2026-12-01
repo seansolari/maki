@@ -1,6 +1,7 @@
 #include "maki/build/graph/construct_cdbg.hpp"
 #include "maki/build/graph/construct_wdbg.hpp"
-#include "maki/build/io/fasta.hpp"
+#include "maki/build/io/filter.hpp"
+#include "maki/build/io/gff.hpp"
 #include "maki/core/graph/cdbg.hpp"
 #include "maki/core/graph/wdbg.hpp"
 
@@ -112,11 +113,11 @@ inline void BuildGraph(const std::vector<std::string> &seqs, size_t k, size_t s,
 
   if (coloured) {
     cdbg::construct(
-        toView(genomes), MetaColours(std::move(c.ids)),
+        genomes, MetaColours(std::move(c.ids)),
         {k, s, bufferPath, 1});
   } else {
     wdbg::construct(
-        toView(genomes),
+        genomes,
         {k, s, bufferPath, 1});
   }
 }
