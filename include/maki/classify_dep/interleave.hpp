@@ -140,7 +140,8 @@ protected:
 // Small-query interleaving
 // ========================================================
 
-struct ELMMergeSmall : public ELMMergeBase<std::vector<int64_t>, ELMMergeSmall> {
+struct ELMMergeSmall
+    : public ELMMergeBase<std::vector<int64_t>, ELMMergeSmall> {
   ELMMergeSmall(const DeBruijnGraph *qry_, const DeBruijnGraph *ref_,
                 std::size_t grainsize_);
 
