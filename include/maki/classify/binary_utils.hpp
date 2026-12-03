@@ -27,3 +27,5 @@ protected:
 using EdgePair = std::array<int64_t, 2>;
 
 using CursorPair = std::array<GraphCursor, 2>;
+
+using RankSupport = sdsl::bit_vector::rank_1_type;

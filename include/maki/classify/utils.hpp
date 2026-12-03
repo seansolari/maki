@@ -2,6 +2,7 @@
 
 #include "maki/core/graph/base.hpp"
 #include "maki/core/utils/locks.hpp"
+#include <oneapi/tbb/parallel_invoke.h>
 #include <sdsl/int_vector.hpp>
 
 constexpr uint8_t sigma = 5;
@@ -62,5 +63,27 @@ struct BlockVector {
   rank_type BpRank;
   select_type BpSelect;
 
-  void update();
+  BlockVector() = default;
+
+  void resize(std::size_t size_) {
+    B.resize(size_);
+    Bp.resize(size_);
+  }
+
+  void update() {
+    oneapi::tbb::parallel_invoke(
+        [&] { sdsl::util::set_to_value(B, 0); },
+        [&] { sdsl::util::init_support(BpRank, &Bp); },
+        [&] { sdsl::util::init_support(BpSelect, &Bp); });
+  }
 };
+
+namespace detail {
+
+inline void setToOne(sdsl::bit_vector &bv, std::size_t begin_, std::size_t end_) {
+  while (begin_ < end_) {
+    bv[begin_++] = 1;
+  }
+}
+
+} // namespace detail

@@ -6,27 +6,6 @@
 #include <cstdint>
 #include <utility>
 
-detail::Overlap::Overlap(std::size_t size_)
-    : B(size_, 0), Bp(size_, 0), BpRank(), BpSelect() {
-
-  LOG_DEBUG() << "Initialised overlap structure with size " << size_;
-}
-
-void detail::Overlap::update() {
-  LOG_DEBUG() << "Updating overlap rank/select structures";
-
-  oneapi::tbb::parallel_invoke(
-      [&] { sdsl::util::set_to_value(B, 0); },
-      [&] { sdsl::util::init_support(BpRank, &Bp); },
-      [&] { sdsl::util::init_support(BpSelect, &Bp); });
-}
-
-void detail::SetToOne(sdsl::bit_vector &bv, std::size_t begin_,
-                      std::size_t end_) {
-  while (begin_ < end_)
-    bv[begin_++] = 1;
-}
-
 // Small-query interleaving
 // ========================================================
 
@@ -262,89 +241,6 @@ ELMMergeLarge::ELMMergeLarge(const DeBruijnGraph *qry_,
 
   // Update rank-select structures
   NextIteration();
-}
-
-int64_t ELMMergeLarge::getPrevBlock(int64_t z) const {
-  return b.BpSelect(b.BpRank(z + 1));
-}
-
-std::pair<int64_t, int64_t> ELMMergeLarge::edgesAt(int64_t z_) const {
-  std::size_t qn = ZpRank(z_), rn = z_ - qn;
-  return std::make_pair(refEdge(rn), qryEdge(qn));
-}
-
-std::array<detail::GraphCursor, 2> ELMMergeLarge::UpTo(int64_t z_) const {
-  auto x = edgesAt(z_);
-  return {detail::GraphCursor{ref, x.first},
-          detail::GraphCursor{qry, x.second}};
-}
-
-detail::Input ELMMergeLarge::From(int64_t re, int64_t qe) const {
-  return detail::Input{
-      0, /* dummy value */
-      static_cast<int64_t>(ref->C[1] + ref->W.rank(re, 0b1001) + qry->C[1] +
-                           qry->W.rank(qe, 0b1001)),
-      static_cast<int64_t>(ref->C[2] + ref->W.rank(re, 0b1010) + qry->C[2] +
-                           qry->W.rank(qe, 0b1010)),
-      static_cast<int64_t>(ref->C[3] + ref->W.rank(re, 0b1011) + qry->C[3] +
-                           qry->W.rank(qe, 0b1011)),
-      static_cast<int64_t>(ref->C[4] + ref->W.rank(re, 0b1100) + qry->C[4] +
-                           qry->W.rank(qe, 0b1100))};
-}
-
-int64_t ELMMergeLarge::InitPrevBlocks(int64_t z, int64_t re, int64_t qe,
-                                      detail::Blocks &blocks) const {
-  int64_t block = getPrevBlock(z);
-  if (block == z)
-    return block;
-  auto [pre, pqe] = edgesAt(block);
-  for (uint64_t c = 1; c < 5; ++c) {
-    if (ref->findBetween(pre, re, c) || qry->findBetween(pqe, qe, c))
-      blocks[c] = block;
-  }
-  return block;
-}
-
-void ELMMergeLarge::InterleaveRange(int64_t z_, int64_t zend_) {
-  LOG_DEBUG() << "ELMMergeLarge interleaving range [" << z_ << ", " << zend_
-              << ")";
-
-  auto &Zp = previous(), &Z = current();
-  std::array<detail::GraphCursor, 2> O = UpTo(z_);
-  detail::Input I = From(O[0].i, O[1].i);
-  detail::Blocks BlockId = {-1, -1, -1, -1, -1};
-  int64_t block = InitPrevBlocks(z_, O[0].i, O[1].i, BlockId);
-
-  LOG_DEBUG() << "Interleaving at position " << z_ << ", starting at G0{node "
-              << ref->lR(O[0].i) << "[" << opts.referenceSize << "], edge "
-              << O[0].i << "[" << ref->edges() << "]} "
-              << "G1{node " << qry->lR(O[1].i) << "[" << opts.querySize
-              << "], edge " << O[1].i << "[" << qry->edges()
-              << "]}, output configured to {" << I[1] << ", " << I[2] << ", "
-              << I[3] << ", " << I[4] << "}"
-              << " at block=" << block << " [" << BlockId[1] << ", "
-              << BlockId[2] << ", " << BlockId[3] << ", " << BlockId[4] << "];";
-
-  LockedRegionManager::Accessor a(locks);
-  while (z_ < zend_) {
-    if (b.Bp[z_]) {
-      block = z_;
-    }
-    auto j = Zp[z_++];
-    auto &g = O[j];
-    do {
-      uint8_t edge = g.edge(), c = edge & 0b0111;
-      if ((edge & 0b1000) && c) {
-        int64_t outz = I[c]++;
-        a.access(outz);
-        Z[outz] = j;
-        if (BlockId[c] != block) {
-          BlockId[c] = block;
-          b.B[outz] = 1;
-        }
-      }
-    } while (g++ == 0);
-  }
 }
 
 void ELMMergeLarge::NextIteration() {
