@@ -25,6 +25,18 @@ public:
     return buffers.previous(st().iteration);
   }
 
+  inline auto B(std::size_t g_, std::size_t i_) { return dfn[g_].B[i_]; }
+  inline auto B(std::size_t g_, std::size_t i_) const { return dfn[g_].B[i_]; }
+  inline auto Bp(std::size_t g_, std::size_t i_) { return dfn[g_].Bp[i_]; }
+  inline auto Bp(std::size_t g_, std::size_t i_) const {
+    return dfn[g_].Bp[i_];
+  }
+
+  inline int64_t getPos(std::size_t i_) const { return prevPos[i_]; }
+  inline void setPos(std::size_t i_, int64_t v) { pos[i_] = v; }
+
+  inline int64_t rank(uint8_t c_) const { return refBlocks[c_]; }
+
   /**
    * @brief Get position in interleaving corresponding to start of current
    * block within the range `[0, z_]`.
@@ -76,7 +88,7 @@ static_assert(InterleavingView<SmallBinaryInterleaving>);
  * @param zend_
  */
 template <>
-void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x,
+void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x_,
                                               int64_t z_, int64_t zend_);
 
 /**

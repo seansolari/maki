@@ -1,4 +1,5 @@
 #include "maki/classify/binary_small_interleave.hpp"
+#include "maki/core/utils/locks.hpp"
 #include <cstdint>
 
 SmallBinaryInterleaving::SmallBinaryInterleaving(const DeBruijnGraph &a,
@@ -122,7 +123,83 @@ void SmallBinaryInterleaving::_initH0Blocks() {
 }
 
 template <>
-void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x,
+void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x_,
                                               int64_t z_, int64_t zend_) {
-  ...
+  std::vector<int64_t> &Zp = x_.previous(), &Z = x_.current();
+
+  int64_t e = x_.edge(1, z_);
+  SBIPointer at = x_.findBlockStart(z_);
+  Dna5Hist counts = x_.hist(1, e), ids = {-1, -1, -1, -1, -1},
+           out = x_.findEdgesBetween(at.block, z_, ids);
+
+  LockedRegionManager::Accessor a(x_.lockMgr());
+  while (z_ < zend_) {
+    if (x_.Bp(1, z_)) {
+      at.block = z_;
+      at.startPos = -1;
+    } else if (x_.Bp(0, z_)) {
+      at.block = z_;
+      at.startPos = x_.edge(0, x_.getPos(z_));
+    }
+
+    do {
+      uint8_t label = x_.graphs[1].W[e], c = label & 0b0111;
+      if ((label & 0b1000) && c) {
+        int64_t outz = counts[c];
+        a.access(outz);
+
+        if (ids[c] != at.block) {
+          ids[c] = at.block;
+
+          std::size_t r2 =
+              x_.graphs[0].W.rank(x_.edge(0, Zp[z_++]), c | 0b1000);
+          if (std::size_t r1 =
+                  (at.startPos == -1)
+                      ? r2
+                      : x_.graphs[0].W.rank(at.startPos, c | 0b1000);
+              r1 < r2) {
+            x_.B(0, outz) = 1;
+            x_.setPos(outz, x_.rank(c) + r1);
+          } else {
+            x_.B(1, outz) = 1;
+          }
+
+          out[c] = x_.rank(c) + r2;
+        }
+
+        Z[outz] = out[c];
+      }
+    } while (x_.graphs[1].l[e++] == 0);
+  }
 }
+
+void fetchRange(SmallBinaryInterleaving &x_, int64_t z_, int64_t zend_,
+                std::vector<int64_t> &out_) {
+  std::vector<int64_t> &Z = x_.previous();
+
+  int64_t q = x_.edge(1, z_), qend;
+  while (z_ < zend_) {
+    qend = x_.edge(1, z_ + 1);
+
+    if (x_.Bp(1, z_) == 0) {
+      int64_t r = x_.edge(0, Z[z_] - 1), rend = x_.edge(0, Z[z_]);
+
+      while (q < qend) {
+        uint8_t c = x_.graphs[1].W[q];
+
+        if (auto _re = x_.graphs[0].findBetween(r, rend, c); _re.has_value())
+          out_[q] = static_cast<int64_t>(_re.value());
+        else
+          out_[q] = -1;
+
+        ++q;
+      }
+    } else {
+      q = qend;
+    }
+
+    ++z_;
+  }
+}
+
+// push range to handler, which automatically collects at thresholds
