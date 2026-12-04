@@ -1,38 +1,29 @@
 #pragma once
 
 #include "maki/classify/binary_utils.hpp"
+#include "maki/classify/interleave.hpp"
 #include "maki/classify/utils.hpp"
 #include "maki/core/graph/base.hpp"
-#include "maki/core/utils/locks.hpp"
 #include <cstdint>
 
-class BinaryInterleaving {
-  friend void interleaveRange(BinaryInterleaving &x, int64_t z_, int64_t zend_);
-
+class BinaryInterleaving : public BinaryInterleavingBase {
 public:
   BinaryInterleaving(const DeBruijnGraph &a, const DeBruijnGraph &b,
-                     std::size_t grainsize)
-      : graphs(a, b), context{.opts = {.grainSize = grainsize}, .locks = {}} {
-    std::size_t totalNodes = graphs.nodes();
+                     std::size_t grainsize);
 
-    buffers.resize(totalNodes);
-    dfn.resize(totalNodes);
+  inline std::size_t size() const noexcept { return buffers.size(); }
 
-    context.locks.realloc(totalNodes, context.opts.lockSampleRate);
-
-    _initH0Blocks();
+  inline auto &current() { return buffers.current(st().iteration); }
+  inline const auto &current() const { return buffers.current(st().iteration); }
+  inline auto &previous() { return buffers.previous(st().iteration); }
+  inline const auto &previous() const {
+    return buffers.previous(st().iteration);
   }
 
-  /**
-   * @brief Get first edge of node in graph
-   *
-   * @param g_
-   * @param node_
-   * @return int64_t
-   */
-  int64_t edge(std::size_t g_, int64_t node_) const {
-    return node_ == 0 ? 0 : graphs[g_].lS(node_) + 1;
-  }
+  inline auto B(std::size_t i_) { return dfn.B[i_]; }
+  inline auto B(std::size_t i_) const { return dfn.B[i_]; }
+  inline auto Bp(std::size_t i_) { return dfn.Bp[i_]; }
+  inline auto Bp(std::size_t i_) const { return dfn.Bp[i_]; }
 
   /**
    * @brief Get position in interleaving corresponding to start of current
@@ -41,9 +32,7 @@ public:
    * @param z_
    * @return int64_t
    */
-  int64_t getPrevBlock(int64_t z_) const {
-    return dfn.BpSelect(dfn.BpRank(z_ + 1));
-  }
+  int64_t getPrevBlock(int64_t z_) const;
 
   /**
    * @brief Get edge positions in each graph corresponding to an index of the
@@ -51,29 +40,7 @@ public:
    *
    * @return EdgePair
    */
-  EdgePair edgesAt(int64_t z_) const {
-    std::size_t qn = rank(z_), rn = z_ - qn;
-    return EdgePair{edge(0, rn), edge(1, qn)};
-  }
-
-  /**
-   * @brief Count occurrences of edges up to a position in the
-   * interleaving
-   *
-   * @return Dna5Hist
-   */
-  Dna5Hist hist(const EdgePair &p_) const {
-    return Dna5Hist{
-        0, /* dummy value */
-        static_cast<int64_t>(graphs[0].C[1] + graphs[0].W.rank(p_[0], 0b1001) +
-                             graphs[1].C[1] + graphs[1].W.rank(p_[1], 0b1001)),
-        static_cast<int64_t>(graphs[0].C[2] + graphs[0].W.rank(p_[0], 0b1010) +
-                             graphs[1].C[2] + graphs[1].W.rank(p_[1], 0b1010)),
-        static_cast<int64_t>(graphs[0].C[3] + graphs[0].W.rank(p_[0], 0b1011) +
-                             graphs[1].C[3] + graphs[1].W.rank(p_[1], 0b1011)),
-        static_cast<int64_t>(graphs[0].C[4] + graphs[0].W.rank(p_[0], 0b1100) +
-                             graphs[1].C[4] + graphs[1].W.rank(p_[1], 0b1100))};
-  }
+  EdgePair edgesAt(int64_t z_) const;
 
   /**
    * @brief Check pressence of edges within a range of an interleaving block
@@ -81,24 +48,15 @@ public:
    * @return int64_t
    */
   int64_t findPrevBlocks(int64_t z_, const EdgePair &p_,
-                         Dna5Hist &blocks) const {
-    int64_t block = getPrevBlock(z_);
-    if (block == z_)
-      return block;
+                         Dna5Hist &blocks) const;
 
-    auto i = edgesAt(block);
-    for (uint64_t c = 1; c < 5; ++c) {
-      if (graphs[0].findBetween(i[0], p_[0], c) ||
-          graphs[1].findBetween(i[1], p_[1], c))
-        blocks[c] = block;
-    }
-
-    return block;
-  }
+  /**
+   * @brief Insert latest data into interleaving
+   *
+   */
+  void flush();
 
 protected:
-  GraphPair graphs;
-  MergeState context;
   DoubleBuffer<sdsl::bit_vector> buffers;
   RankSupport rank;
   BlockVector dfn;
@@ -107,32 +65,26 @@ private:
   void _initH0Blocks();
 };
 
-inline void interleaveRange(BinaryInterleaving &x, int64_t z_, int64_t zend_) {
-  sdsl::bit_vector &Zp = x.buffers.previous(x.context.iteration),
-                   Z = x.buffers.current(x.context.iteration);
-  EdgePair e = x.edgesAt(z_);
-  Dna5Hist i = x.hist(e), blocks = {-1, -1, -1, -1, -1};
-  int64_t block = x.findPrevBlocks(z_, e, blocks);
+static_assert(InterleavingView<BinaryInterleaving>);
 
-  LockedRegionManager::Accessor a(x.context.locks);
-  while (z_ < zend_) {
-    if (x.dfn.Bp[z_])
-      block = z_;
+/**
+ * @brief Interleave range of buffer
+ *
+ * @param x
+ * @param z_
+ * @param zend_
+ */
+template <>
+void interleaveRange<BinaryInterleaving>(BinaryInterleaving &x, int64_t z_,
+                                         int64_t zend_);
 
-    auto j = Zp[z_++];
-
-    do {
-      uint8_t edge = x.graphs[j].W[e[j]], c = edge & 0b111;
-      if ((edge & 0b1000) && c) {
-        int64_t outz = i[c]++;
-        a.access(outz);
-        Z[outz] = j;
-
-        if (blocks[c] != block) {
-          blocks[c] = block;
-          x.dfn.B[outz] = 1;
-        }
-      }
-    } while (x.graphs[j].l[e[j]++] == 0);
-  }
-}
+/**
+ * @brief Extract matching edges between graphs based on range of interleaving
+ *
+ * @param x
+ * @param z_
+ * @param zend_
+ * @param out
+ */
+void fetchRange(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
+                std::vector<int64_t> &out_);

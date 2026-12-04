@@ -35,17 +35,18 @@ struct MergeState {
 
 template <typename T> class DoubleBuffer {
 public:
-  T &current(std::size_t h) { return data_[h % 2]; }
+  inline T &current(std::size_t h) { return data_[h % 2]; }
+  inline const T &current(std::size_t h) const { return data_[h % 2]; }
+  inline T &previous(std::size_t h) { return data_[(h + 1) % 2]; }
+  inline const T &previous(std::size_t h) const { return data_[(h + 1) % 2]; }
+  inline std::array<T, 2> &raw() { return data_; }
 
-  const T &current(std::size_t h) const { return data_[h % 2]; }
+  inline std::size_t size() const noexcept {
+    assert(data_[0].size() == data_[1].size());
+    return data_[0].size();
+  }
 
-  T &previous(std::size_t h) { return data_[(h + 1) % 2]; }
-
-  const T &previous(std::size_t h) const { return data_[(h + 1) % 2]; }
-
-  std::array<T, 2> &raw() { return data_; }
-
-  void resize(std::size_t size_) {
+  inline void resize(std::size_t size_) {
     data_[0].resize(size_);
     data_[1].resize(size_);
   }
@@ -65,25 +66,13 @@ struct BlockVector {
 
   BlockVector() = default;
 
-  void resize(std::size_t size_) {
-    B.resize(size_);
-    Bp.resize(size_);
-  }
+  void resize(std::size_t size_);
 
-  void update() {
-    oneapi::tbb::parallel_invoke(
-        [&] { sdsl::util::set_to_value(B, 0); },
-        [&] { sdsl::util::init_support(BpRank, &Bp); },
-        [&] { sdsl::util::init_support(BpSelect, &Bp); });
-  }
+  void update();
 };
 
 namespace detail {
 
-inline void setToOne(sdsl::bit_vector &bv, std::size_t begin_, std::size_t end_) {
-  while (begin_ < end_) {
-    bv[begin_++] = 1;
-  }
-}
+void setToOne(sdsl::bit_vector &bv, std::size_t begin_, std::size_t end_);
 
 } // namespace detail
