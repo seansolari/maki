@@ -11,8 +11,14 @@
 
 using colour_t = uint32_t;
 
+template <class... Ts> struct overloaded : Ts... {
+  using Ts::operator()...;
+};
+
 struct ColourRegistry {
-  using vector_ref = std::reference_wrapper<const std::vector<colour_t>>;
+  using colour_t = colour_t;
+  using vector_t = std::vector<colour_t>;
+  using vector_ref = std::reference_wrapper<const vector_t>;
   using id_result = std::variant<colour_t, vector_ref>;
 
   // Disk IO
