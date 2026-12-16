@@ -4,6 +4,8 @@
 #include "maki/classify/interleave.hpp"
 #include "maki/classify/utils.hpp"
 #include "maki/core/graph/base.hpp"
+#include <concepts>
+#include <cstddef>
 #include <cstdint>
 
 class BinaryInterleaving : public BinaryInterleavingBase {
@@ -78,13 +80,29 @@ template <>
 void interleaveRange<BinaryInterleaving>(BinaryInterleaving &x, int64_t z_,
                                          int64_t zend_);
 
-/**
- * @brief Extract matching edges between graphs based on range of interleaving
- *
- * @param x
- * @param z_
- * @param zend_
- * @param out
- */
-void fetchRange(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                std::vector<int64_t> &out_);
+namespace interleave_detail {
+
+template <std::invocable<std::size_t, std::size_t> Fn>
+struct Fetch<BinaryInterleaving, Fn> {
+  static void range(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
+                    Fn &&fn) {
+    while (z_ < zend_) {
+      if (x_.Bp(z_) == 0) {
+        assert(z_ > 0);
+        assert(x_.previous()[z_ - 1] == 0);
+        assert(x_.previous()[z_] == 1);
+
+        EdgePair e = x_.edgesAt(z_ - 1);
+        int64_t rend = x_.graphs[0].enclose(e[0]);
+        do {
+          uint8_t c = x_.graphs[1].W[e[1]];
+          if (auto rf = x_.graphs[0].findBetween(e[0], rend, c); rf.has_value())
+            fn(static_cast<std::size_t>(e[1]), rf.value());
+        } while (x_.graphs[1].l[e[1]++] == 0);
+      }
+      ++z_;
+    }
+  }
+};
+
+} // namespace interleave_detail

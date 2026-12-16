@@ -91,13 +91,36 @@ template <>
 void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x_,
                                               int64_t z_, int64_t zend_);
 
-/**
- * @brief Extract matching edges between graphs based on range of interleaving
- *
- * @param x
- * @param z_
- * @param zend_
- * @param out
- */
-void fetchRange(SmallBinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                std::vector<int64_t> &out_);
+namespace interleave_detail {
+
+template <std::invocable<std::size_t, std::size_t> Fn>
+struct Fetch<SmallBinaryInterleaving, Fn> {
+  static void range(SmallBinaryInterleaving &x_, int64_t z_, int64_t zend_,
+                    Fn &&fn) {
+    std::vector<int64_t> &Z = x_.previous();
+
+    int64_t q = x_.edge(1, z_), qend;
+    while (z_ < zend_) {
+      qend = x_.edge(1, z_ + 1);
+
+      if (x_.Bp(1, z_) == 0) {
+        int64_t r = x_.edge(0, Z[z_] - 1), rend = x_.edge(0, Z[z_]);
+
+        while (q < qend) {
+          uint8_t c = x_.graphs[1].W[q];
+
+          if (auto _re = x_.graphs[0].findBetween(r, rend, c); _re.has_value())
+            fn(static_cast<std::size_t>(q), _re.value());
+
+          ++q;
+        }
+      } else {
+        q = qend;
+      }
+
+      ++z_;
+    }
+  }
+};
+
+} // namespace interleave_detail

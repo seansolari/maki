@@ -103,23 +103,3 @@ void interleaveRange<BinaryInterleaving>(BinaryInterleaving &x_, int64_t z_,
     } while (x_.graphs[j].l[e[j]++] == 0);
   }
 }
-
-void fetchRange(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                std::vector<int64_t> &out_) {
-  while (z_ < zend_) {
-    if (x_.Bp(z_) == 0) {
-      assert(z_ > 0);
-      assert(x_.previous()[z_ - 1] == 0);
-      assert(x_.previous()[z_] == 1);
-
-      EdgePair e = x_.edgesAt(z_ - 1);
-      int64_t rend = x_.graphs[0].enclose(e[0]);
-      do {
-        uint8_t c = x_.graphs[1].W[e[1]];
-        if (auto rf = x_.graphs[0].findBetween(e[0], rend, c); rf.has_value())
-          out_[e[1]] = static_cast<int64_t>(rf.value());
-      } while (x_.graphs[1].l[e[1]++] == 0);
-    }
-    ++z_;
-  }
-}

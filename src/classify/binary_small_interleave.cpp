@@ -173,33 +173,4 @@ void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x_,
   }
 }
 
-void fetchRange(SmallBinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                std::vector<int64_t> &out_) {
-  std::vector<int64_t> &Z = x_.previous();
-
-  int64_t q = x_.edge(1, z_), qend;
-  while (z_ < zend_) {
-    qend = x_.edge(1, z_ + 1);
-
-    if (x_.Bp(1, z_) == 0) {
-      int64_t r = x_.edge(0, Z[z_] - 1), rend = x_.edge(0, Z[z_]);
-
-      while (q < qend) {
-        uint8_t c = x_.graphs[1].W[q];
-
-        if (auto _re = x_.graphs[0].findBetween(r, rend, c); _re.has_value())
-          out_[q] = static_cast<int64_t>(_re.value());
-        else
-          out_[q] = -1;
-
-        ++q;
-      }
-    } else {
-      q = qend;
-    }
-
-    ++z_;
-  }
-}
-
 // push range to handler, which automatically collects at thresholds
