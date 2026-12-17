@@ -83,9 +83,9 @@ void interleaveRange<BinaryInterleaving>(BinaryInterleaving &x, int64_t z_,
 namespace interleave_detail {
 
 template <std::invocable<std::size_t, std::size_t> Fn>
-struct Fetch<BinaryInterleaving, Fn> {
-  static void range(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                    Fn &&fn) {
+struct Fetcher<BinaryInterleaving, Fn> {
+  static void fetch_range(BinaryInterleaving &x_, int64_t z_, int64_t zend_,
+                          Fn &&fn) {
     while (z_ < zend_) {
       if (x_.Bp(z_) == 0) {
         assert(z_ > 0);

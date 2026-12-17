@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maki/classify/colour_query.hpp"
 #include "maki/classify/utils.hpp"
 
 #include <concepts>
@@ -33,30 +34,32 @@ template <InterleavingView T> void interleave(T &obj) {
 namespace interleave_detail {
 
 /**
-  * @brief Extract matching edges between graphs based on range of interleaving
-  *
-  * @param x
-  * @param z_
-  * @param zend_
-  * @param callback
-  */
+ * @brief Extract matching edges between graphs based on range of interleaving
+ *
+ * @param x
+ * @param z_
+ * @param zend_
+ */
 template <InterleavingView T, std::invocable<std::size_t, std::size_t> Fn>
-struct Fetch {
-  static void range(T &obj, int64_t z_, int64_t zend_, Fn &&f);
+struct Fetcher {
+  static void fetch_range(T &obj, int64_t z_, int64_t zend_, Fn &&f);
 };
 
 } // namespace interleave_detail
 
-template <InterleavingView T, std::invocable<std::size_t, std::size_t> Fn>
-void fetch(T &obj, Fn &&f) {
-  oneapi::tbb::parallel_for(
+template <InterleavingView T>
+void fetch(query::TbbCollectExecutor &mgr, T &obj,
+           query::QueryGraphId queryId) {
+  mgr.process_query(
       oneapi::tbb::blocked_range<int64_t>(0, obj.size(),
                                           obj.st().opts.grainSize),
-      [&](const oneapi::tbb::blocked_range<int64_t> &r) -> void {
-        // create a buffer for tracking query colour archive
-
-        // process range
-
-        interleave_detail::Fetch<T, Fn>::range(obj, r.begin(), r.end(), f);
+      [&](const oneapi::tbb::blocked_range<int64_t> &r,
+          query::TbbCollectExecutor::LocalBuffer &buffer) -> void {
+        auto submitter = [&](std::size_t q, std::size_t r) -> void {
+          buffer.submit(r, queryId, q);
+        };
+        interleave_detail::Fetcher<T, decltype(submitter)>::fetch_range(
+            obj, r.begin(), r.end(), submitter);
+        buffer.publish();
       });
 }

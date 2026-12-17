@@ -118,33 +118,74 @@ bool ColumnarSpoolReader::next_batch(std::vector<EdgeMatch> &rows) {
   return true;
 }
 
+ChunkRequestManager::ChunkForwardTracker::ChunkForwardTracker(
+    const ArchiveReader &archive)
+    : archive_(archive) {
+  go_to(0);
+}
+
+ChunkRequestManager::ChunkForwardTracker::ChunkForwardTracker(
+    const ChunkForwardTracker &other) noexcept
+    : ChunkForwardTracker(other.archive_) {}
+
+void ChunkRequestManager::ChunkForwardTracker::go_to(std::size_t e) {
+  if (e < chunk_end)
+    return;
+  long new_chunk = archive_.find_chunk_by_global_index(e);
+  if (new_chunk == -1)
+    throw std::runtime_error("Reached invalid reference edge: " +
+                             std::to_string(e));
+  chunk = static_cast<ChunkId>(new_chunk);
+  auto meta = archive_.meta(chunk);
+  assert(static_cast<int64_t>(meta.start_index) <= e);
+  chunk_start = meta.start_index;
+  chunk_end = chunk_start + meta.elem_count;
+}
+
 ChunkRequestManager::ThreadBuffer::ThreadBuffer(ThreadBuffer &&other) noexcept
     : owner_(std::exchange(other.owner_, nullptr)),
-      rows_(std::move(other.rows_)) {}
+      rows_(std::move(other.rows_)), pos_(other.pos_) {}
 
-void ChunkRequestManager::ThreadBuffer::submit(ChunkId chunk,
-                                               ReferenceEdgeId reference_edge,
+void ChunkRequestManager::ThreadBuffer::reserve(std::size_t size_) {
+  rows_.reserve(size_);
+}
+
+void ChunkRequestManager::ThreadBuffer::submit(ReferenceEdgeId reference_edge,
                                                QueryGraphId query_graph,
                                                QueryEdgeId query_edge) {
-  rows_.push_back({chunk, reference_edge, query_graph, query_edge});
+  pos_.go_to(reference_edge);
+  rows_.push_back(
+      {pos_.chunk, reference_edge - pos_.chunk_start, query_graph, query_edge});
 }
 
 void ChunkRequestManager::ThreadBuffer::publish() {
   if (!owner_)
     throw std::logic_error("detached thread buffer");
-  owner_->publish(rows_);
-  rows_.clear();
+  if (!rows_.empty()) {
+    owner_->publish(rows_);
+    clear();
+  }
 }
+
+void ChunkRequestManager::ThreadBuffer::clear() { rows_.clear(); }
 
 ChunkRequestManager::ChunkRequestManager(
     const ArchiveReader &archive, const ColourRegistry &colour_map,
-    ReferenceGraphId reference_graph, ColumnarSpoolWriter &writer,
+    ReferenceGraphId reference_graph, ColumnarSpoolWriter *writer,
     std::unique_ptr<ChunkProcessingPolicy> policy)
     : archive_(archive), colour_map_(colour_map),
       reference_graph_(reference_graph), writer_(writer),
       policy_(std::move(policy)), buckets_(archive.chunk_count()) {
   if (!policy_)
     throw std::invalid_argument("decoder and policy are required");
+}
+
+void ChunkRequestManager::reset_writer(ColumnarSpoolWriter *new_writer) {
+  writer_ = new_writer;
+}
+
+void ChunkRequestManager::close_writer() const {
+  writer_->close();
 }
 
 void ChunkRequestManager::publish(std::vector<QueryRequest> &rows) {
@@ -243,8 +284,9 @@ void ChunkRequestManager::process(Work &work) {
     // Preserve every request and every emitted colour; no deduplication.
     for (std::size_t i = first; i < last; ++i)
       for (const auto colour : colours)
-        writer_.append({work.requests[i].query_graph,
-                        work.requests[i].query_edge, reference_graph_, colour});
+        writer_->append({work.requests[i].query_graph,
+                         work.requests[i].query_edge, reference_graph_,
+                         colour});
     first = last;
   }
 }
@@ -262,6 +304,25 @@ void ChunkRequestManager::decode_colours(const RawPackedArray &values,
           },
       },
       colour_map_.colours(values.get(edge)));
+}
+
+TbbCollectExecutor::TbbCollectExecutor(ChunkRequestManager &manager)
+    : TbbCollectExecutor(manager, Options{}) {}
+
+TbbCollectExecutor::TbbCollectExecutor(ChunkRequestManager &manager,
+                                       Options options)
+    : manager_(manager), options_(options), arena_(options.max_concurrency),
+      buffers_() {
+  buffers_.reserve(options.max_concurrency);
+  for (int i = 0; i < options.max_concurrency; ++i) {
+    auto &buffer = buffers_.emplace_back(manager_);
+    buffer.reserve(options.initial_buffer_capacity);
+  }
+}
+
+void TbbCollectExecutor::discard_pending() noexcept {
+  for (auto &b : buffers_)
+    b.clear();
 }
 
 std::size_t CoverageKeyHash::operator()(const CoverageKey &k) const noexcept {
@@ -354,12 +415,9 @@ void small_search(const DeBruijnGraph &qry, const ColouredGraph &ref,
   // write results to disk
   query::ColumnarSpoolWriter writer(spool);
   auto policy = std::make_unique<query::ThresholdPolicy>();
-  query::ChunkRequestManager manager(*ref.carch, ref.cmap, refId, writer,
+  query::ChunkRequestManager manager(*ref.carch, ref.cmap, refId, &writer,
                                      std::move(policy));
-
-  fetch(obj, [&](std::size_t q, std::size_t r) {
-    
-  });
+  // ...
 }
 
 void search(const DeBruijnGraph &qry, const ColouredGraph &ref,
@@ -367,4 +425,5 @@ void search(const DeBruijnGraph &qry, const ColouredGraph &ref,
             std::size_t grainsize) {
   BinaryInterleaving obj{qry, ref, grainsize};
   interleave(obj);
+  // ...
 }

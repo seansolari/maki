@@ -13,6 +13,10 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <oneapi/tbb/blocked_range.h>
+#include <oneapi/tbb/enumerable_thread_specific.h>
+#include <oneapi/tbb/parallel_for.h>
+#include <oneapi/tbb/task_arena.h>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -144,30 +148,54 @@ private:
 };
 
 class ChunkRequestManager {
+private:
+  struct ChunkForwardTracker {
+    explicit ChunkForwardTracker(const ArchiveReader &archive);
+    ChunkForwardTracker(const ChunkForwardTracker &other) noexcept;
+    ChunkForwardTracker(ChunkForwardTracker&&) = delete;
+    ~ChunkForwardTracker() = default;
+    
+    void go_to(std::size_t e);
+
+  private:
+    const ArchiveReader &archive_;
+
+  public:
+    ChunkId chunk = 0;
+    std::size_t chunk_start = 0, chunk_end = 0;
+  };
+
 public:
   class ThreadBuffer {
   public:
-    explicit ThreadBuffer(ChunkRequestManager &owner) : owner_(&owner) {}
+    explicit ThreadBuffer(ChunkRequestManager &owner)
+        : owner_(&owner), pos_(owner_->archive_) {}
     ThreadBuffer(ThreadBuffer &&other) noexcept;
     ThreadBuffer(const ThreadBuffer &) = delete;
     ~ThreadBuffer() = default;
 
-    void submit(ChunkId chunk, ReferenceEdgeId reference_edge,
-                QueryGraphId query_graph, QueryEdgeId query_edge);
+    void reserve(std::size_t size_);
+    void submit(ReferenceEdgeId reference_edge, QueryGraphId query_graph,
+                QueryEdgeId query_edge);
     void publish();
+    void clear();
 
   private:
     ChunkRequestManager *owner_;
     std::vector<QueryRequest> rows_;
+    ChunkForwardTracker pos_;
   };
 
   ChunkRequestManager(const ArchiveReader &archive,
                       const ColourRegistry &colour_map,
                       ReferenceGraphId reference_graph,
-                      ColumnarSpoolWriter &writer,
+                      ColumnarSpoolWriter *writer,
                       std::unique_ptr<ChunkProcessingPolicy> policy);
 
-  ThreadBuffer make_thread_buffer() { return ThreadBuffer(*this); }
+  inline ThreadBuffer make_thread_buffer() { return ThreadBuffer(*this); }
+  
+  void reset_writer(ColumnarSpoolWriter *new_writer);
+  void close_writer() const;
 
   // Publish is normally called at the end of each producer's non-overlapping
   // region.
@@ -201,11 +229,70 @@ private:
   const ArchiveReader &archive_;
   const ColourRegistry &colour_map_;
   ReferenceGraphId reference_graph_;
-  ColumnarSpoolWriter &writer_;
+  ColumnarSpoolWriter *writer_;
   std::unique_ptr<ChunkProcessingPolicy> policy_;
   std::vector<Bucket> buckets_;
   std::atomic<std::size_t> pending_bytes_{0};
   std::atomic<std::uint64_t> batch_epoch_{0};
+};
+
+// Reusable across query graphs. TLS owns requests, NOT a manager or a writer.
+// The executor and each manager must not be used concurrently by multiple
+// batches.
+class TbbCollectExecutor {
+public:
+  using LocalBuffer = ChunkRequestManager::ThreadBuffer;
+
+  struct Options {
+    int max_concurrency = oneapi::tbb::task_arena::automatic;
+    std::size_t initial_buffer_capacity = 4096;
+  };
+
+  TbbCollectExecutor(ChunkRequestManager &manager);
+  explicit TbbCollectExecutor(ChunkRequestManager &manager, Options options);
+
+  // Search callback: void(const oneapi::tbb::blocked_range<size_t>&,
+  // LocalBuffer&) All work must finish before requests are published. On
+  // callback failure, discard this query's requests and leave the manager
+  // untouched.
+  template <class Range, class Search>
+  void search_and_publish(Range &rng, Search &&search) {
+    discard_pending();
+    try {
+      arena_.execute([&] {
+        oneapi::tbb::parallel_for(rng, [&](auto &r) {
+          auto &buffer =
+              buffers_[oneapi::tbb::this_task_arena::current_thread_index()];
+          search(r, buffer);
+        });
+      });
+    } catch (...) {
+      discard_pending();
+      throw;
+    }
+    // Publication occurs after TBB's join; vector capacity is retained.
+    // The manager owns queued requests after publication.
+    for (auto &b : buffers_)
+      b.publish();
+  }
+
+  // Convenience for one complete query: no pending requests may cross the
+  // writer boundary. Call only after all query ranges are processed.
+  template <class Range, class Search>
+  void process_query(Range &rng, Search &&search) {
+    search_and_publish(rng, std::forward<Search>(search));
+    manager_.end_batch();
+    manager_.flush();
+    manager_.close_writer();
+  }
+
+  void discard_pending() noexcept;
+
+private:
+  ChunkRequestManager &manager_;
+  Options options_;
+  oneapi::tbb::task_arena arena_;
+  std::vector<LocalBuffer> buffers_;
 };
 
 struct CoverageKey {

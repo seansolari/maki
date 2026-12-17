@@ -94,9 +94,9 @@ void interleaveRange<SmallBinaryInterleaving>(SmallBinaryInterleaving &x_,
 namespace interleave_detail {
 
 template <std::invocable<std::size_t, std::size_t> Fn>
-struct Fetch<SmallBinaryInterleaving, Fn> {
-  static void range(SmallBinaryInterleaving &x_, int64_t z_, int64_t zend_,
-                    Fn &&fn) {
+struct Fetcher<SmallBinaryInterleaving, Fn> {
+  static void fetch_range(SmallBinaryInterleaving &x_, int64_t z_,
+                          int64_t zend_, Fn &&fn) {
     std::vector<int64_t> &Z = x_.previous();
 
     int64_t q = x_.edge(1, z_), qend;
