@@ -152,9 +152,9 @@ private:
   struct ChunkForwardTracker {
     explicit ChunkForwardTracker(const ArchiveReader &archive);
     ChunkForwardTracker(const ChunkForwardTracker &other) noexcept;
-    ChunkForwardTracker(ChunkForwardTracker&&) = delete;
+    ChunkForwardTracker(ChunkForwardTracker &&) = delete;
     ~ChunkForwardTracker() = default;
-    
+
     void go_to(std::size_t e);
 
   private:
@@ -193,7 +193,7 @@ public:
                       std::unique_ptr<ChunkProcessingPolicy> policy);
 
   inline ThreadBuffer make_thread_buffer() { return ThreadBuffer(*this); }
-  
+
   void reset_writer(ColumnarSpoolWriter *new_writer);
   void close_writer() const;
 
@@ -239,7 +239,7 @@ private:
 // Reusable across query graphs. TLS owns requests, NOT a manager or a writer.
 // The executor and each manager must not be used concurrently by multiple
 // batches.
-class TbbCollectExecutor {
+class TbbCollectBuffers {
 public:
   using LocalBuffer = ChunkRequestManager::ThreadBuffer;
 
@@ -248,8 +248,8 @@ public:
     std::size_t initial_buffer_capacity = 4096;
   };
 
-  TbbCollectExecutor(ChunkRequestManager &manager);
-  explicit TbbCollectExecutor(ChunkRequestManager &manager, Options options);
+  TbbCollectBuffers(ChunkRequestManager &manager);
+  explicit TbbCollectBuffers(ChunkRequestManager &manager, Options options);
 
   // Search callback: void(const oneapi::tbb::blocked_range<size_t>&,
   // LocalBuffer&) All work must finish before requests are published. On
@@ -336,8 +336,6 @@ private:
 };
 
 } // namespace query
-
-namespace query_detail {} // namespace query_detail
 
 // search using small binary interleaving
 void small_search(const DeBruijnGraph &qry, const ColouredGraph &ref,

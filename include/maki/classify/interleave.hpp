@@ -48,13 +48,12 @@ struct Fetcher {
 } // namespace interleave_detail
 
 template <InterleavingView T>
-void fetch(query::TbbCollectExecutor &mgr, T &obj,
-           query::QueryGraphId queryId) {
+void fetch(query::TbbCollectBuffers &mgr, T &obj, query::QueryGraphId queryId) {
   mgr.process_query(
       oneapi::tbb::blocked_range<int64_t>(0, obj.size(),
                                           obj.st().opts.grainSize),
       [&](const oneapi::tbb::blocked_range<int64_t> &r,
-          query::TbbCollectExecutor::LocalBuffer &buffer) -> void {
+          query::TbbCollectBuffers::LocalBuffer &buffer) -> void {
         auto submitter = [&](std::size_t q, std::size_t r) -> void {
           buffer.submit(r, queryId, q);
         };

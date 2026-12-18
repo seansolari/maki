@@ -1,6 +1,4 @@
 #include "maki/classify/colour_query.hpp"
-#include "maki/classify/binary_interleave.hpp"
-#include "maki/classify/binary_small_interleave.hpp"
 
 namespace query {
 
@@ -306,10 +304,10 @@ void ChunkRequestManager::decode_colours(const RawPackedArray &values,
       colour_map_.colours(values.get(edge)));
 }
 
-TbbCollectExecutor::TbbCollectExecutor(ChunkRequestManager &manager)
-    : TbbCollectExecutor(manager, Options{}) {}
+TbbCollectBuffers::TbbCollectBuffers(ChunkRequestManager &manager)
+    : TbbCollectBuffers(manager, Options{}) {}
 
-TbbCollectExecutor::TbbCollectExecutor(ChunkRequestManager &manager,
+TbbCollectBuffers::TbbCollectBuffers(ChunkRequestManager &manager,
                                        Options options)
     : manager_(manager), options_(options), arena_(options.max_concurrency),
       buffers_() {
@@ -320,7 +318,7 @@ TbbCollectExecutor::TbbCollectExecutor(ChunkRequestManager &manager,
   }
 }
 
-void TbbCollectExecutor::discard_pending() noexcept {
+void TbbCollectBuffers::discard_pending() noexcept {
   for (auto &b : buffers_)
     b.clear();
 }
@@ -404,26 +402,3 @@ ResultAnalyzer::filter(const std::filesystem::path &spool,
 }
 
 } // namespace query
-
-void small_search(const DeBruijnGraph &qry, const ColouredGraph &ref,
-                  query::ReferenceGraphId refId,
-                  const std::filesystem::path &spool, std::size_t grainsize) {
-  // interleaving
-  SmallBinaryInterleaving obj{qry, ref, grainsize};
-  interleave(obj);
-
-  // write results to disk
-  query::ColumnarSpoolWriter writer(spool);
-  auto policy = std::make_unique<query::ThresholdPolicy>();
-  query::ChunkRequestManager manager(*ref.carch, ref.cmap, refId, &writer,
-                                     std::move(policy));
-  // ...
-}
-
-void search(const DeBruijnGraph &qry, const ColouredGraph &ref,
-            query::ReferenceGraphId refId, const std::filesystem::path &spool,
-            std::size_t grainsize) {
-  BinaryInterleaving obj{qry, ref, grainsize};
-  interleave(obj);
-  // ...
-}
