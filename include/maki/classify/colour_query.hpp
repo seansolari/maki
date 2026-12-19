@@ -189,13 +189,9 @@ public:
   ChunkRequestManager(const ArchiveReader &archive,
                       const ColourRegistry &colour_map,
                       ReferenceGraphId reference_graph,
-                      ColumnarSpoolWriter *writer,
                       std::unique_ptr<ChunkProcessingPolicy> policy);
 
   inline ThreadBuffer make_thread_buffer() { return ThreadBuffer(*this); }
-
-  void reset_writer(ColumnarSpoolWriter *new_writer);
-  void close_writer() const;
 
   // Publish is normally called at the end of each producer's non-overlapping
   // region.
@@ -203,9 +199,11 @@ public:
 
   // Ends one query-graph batch and processes chunks selected by the current
   // policy.
-  std::size_t end_batch();
+  std::size_t end_batch(ColumnarSpoolWriter &writer);
 
-  std::size_t flush();
+  std::size_t flush(ColumnarSpoolWriter &writer);
+
+  void discard_pending() noexcept;
 
 private:
   struct Bucket {
@@ -219,19 +217,23 @@ private:
     std::vector<QueryRequest> requests;
   };
 
-  std::size_t drain(bool flushing, std::uint64_t epoch);
+  std::size_t drain(bool flushing, std::uint64_t epoch,
+                    ColumnarSpoolWriter &writer);
   std::optional<Work> detach_if_selected(ChunkId chunk, bool flushing,
                                          std::uint64_t epoch);
-  void process(Work &work);
+  void process(Work &work, ColumnarSpoolWriter &writer);
   void decode_colours(const RawPackedArray &values, ReferenceEdgeId edge,
                       std::vector<ColourId> &colours);
 
   const ArchiveReader &archive_;
   const ColourRegistry &colour_map_;
+
   ReferenceGraphId reference_graph_;
-  ColumnarSpoolWriter *writer_;
+
   std::unique_ptr<ChunkProcessingPolicy> policy_;
+
   std::vector<Bucket> buckets_;
+
   std::atomic<std::size_t> pending_bytes_{0};
   std::atomic<std::uint64_t> batch_epoch_{0};
 };
@@ -274,16 +276,6 @@ public:
     // The manager owns queued requests after publication.
     for (auto &b : buffers_)
       b.publish();
-  }
-
-  // Convenience for one complete query: no pending requests may cross the
-  // writer boundary. Call only after all query ranges are processed.
-  template <class Range, class Search>
-  void process_query(Range &rng, Search &&search) {
-    search_and_publish(rng, std::forward<Search>(search));
-    manager_.end_batch();
-    manager_.flush();
-    manager_.close_writer();
   }
 
   void discard_pending() noexcept;

@@ -23,37 +23,83 @@ template <typename Graph> struct QueryGraphHandle {
   }
 };
 
-namespace classify_detail {
+class ClassificationContext {
+public:
+  struct Options {
+    query::TbbCollectBuffers::Options executor{};
+    query::ColumnarSpoolWriter::Options spool{};
+    query::ThresholdPolicy::Options scheduling{};
+  };
 
-template <InterleavingView T, typename Graph>
-void _search_by_interleaving_alg(const QueryGraphHandle<Graph> &qry,
-                                 const ReferenceGraphHandle &ref,
-                                 const fs::path &file, std::size_t grainsize) {
-  T buffers{qry.graph, ref.graph, grainsize};
-  interleave(buffers);
+  explicit ClassificationContext(const ReferenceGraphHandle &reference)
+      : ClassificationContext(reference, Options{}) {}
 
-  // retrieve colours and write to archive
-  query::ColumnarSpoolWriter spool_handle{file};
-  query::ChunkRequestManager colour_retriever{
-      *ref.graph.carch, ref.graph.cmap, ref.id, &spool_handle,
-      std::make_unique<query::ThresholdPolicy>()};
-  query::TbbCollectBuffers threads{colour_retriever};
-  fetch(threads, buffers, qry.id);
-}
+  ClassificationContext(const ReferenceGraphHandle &reference, Options options)
+      : reference_(reference), options_(std::move(options)),
+        manager_(*reference.graph.carch, reference.graph.cmap, reference.id,
+                 std::make_unique<query::ThresholdPolicy>(options_.scheduling)),
+        collector_(manager_, options_.executor) {}
 
-} // namespace classify_detail
+  ClassificationContext(const ClassificationContext &) = delete;
 
-template <typename Graph>
-void small_search(const QueryGraphHandle<Graph> &qry,
-                  const ReferenceGraphHandle &ref, const fs::path &file,
-                  std::size_t grainsize) {
-  classify_detail::_search_by_interleaving_alg<SmallBinaryInterleaving, Graph>(
-      qry, ref, file, grainsize);
-}
+  ClassificationContext &operator=(const ClassificationContext &) = delete;
 
-template <typename Graph>
-void search(const QueryGraphHandle<Graph> &qry, const ReferenceGraphHandle &ref,
-            const fs::path &file, std::size_t grainsize) {
-  classify_detail::_search_by_interleaving_alg<BinaryInterleaving, Graph>(
-      qry, ref, file, grainsize);
-}
+  template <typename Graph>
+  void search(const QueryGraphHandle<Graph> &query, const fs::path &output,
+              std::size_t grainsize) {
+
+    execute<BinaryInterleaving, Graph>(query, output, grainsize);
+  }
+
+  template <typename Graph>
+  void small_search(const QueryGraphHandle<Graph> &query,
+                    const fs::path &output, std::size_t grainsize) {
+
+    execute<SmallBinaryInterleaving, Graph>(query, output, grainsize);
+  }
+
+private:
+  template <InterleavingView Interleaving, typename Graph>
+  void execute(const QueryGraphHandle<Graph> &query, const fs::path &output,
+               std::size_t grainsize) {
+
+    if (failed_) {
+      throw std::logic_error("ClassificationContext cannot be reused "
+                             "after a failed search");
+    }
+
+    if (grainsize == 0) {
+      throw std::invalid_argument("grainsize must be positive");
+    }
+
+    try {
+      Interleaving view{query.graph, reference_.graph, grainsize};
+
+      interleave(view);
+
+      query::ColumnarSpoolWriter writer{output, options_.spool};
+
+      collect_matches(collector_, view, query.id);
+
+      manager_.end_batch(writer);
+      manager_.flush(writer);
+
+      writer.close();
+
+    } catch (...) {
+      collector_.discard_pending();
+      failed_ = true;
+      throw;
+    }
+  }
+
+  const ReferenceGraphHandle &reference_;
+
+  Options options_;
+
+  query::ChunkRequestManager manager_;
+
+  query::TbbCollectBuffers collector_;
+
+  bool failed_ = false;
+};

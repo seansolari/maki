@@ -169,21 +169,13 @@ void ChunkRequestManager::ThreadBuffer::clear() { rows_.clear(); }
 
 ChunkRequestManager::ChunkRequestManager(
     const ArchiveReader &archive, const ColourRegistry &colour_map,
-    ReferenceGraphId reference_graph, ColumnarSpoolWriter *writer,
+    ReferenceGraphId reference_graph,
     std::unique_ptr<ChunkProcessingPolicy> policy)
     : archive_(archive), colour_map_(colour_map),
-      reference_graph_(reference_graph), writer_(writer),
-      policy_(std::move(policy)), buckets_(archive.chunk_count()) {
+      reference_graph_(reference_graph), policy_(std::move(policy)),
+      buckets_(archive.chunk_count()) {
   if (!policy_)
     throw std::invalid_argument("decoder and policy are required");
-}
-
-void ChunkRequestManager::reset_writer(ColumnarSpoolWriter *new_writer) {
-  writer_ = new_writer;
-}
-
-void ChunkRequestManager::close_writer() const {
-  writer_->close();
 }
 
 void ChunkRequestManager::publish(std::vector<QueryRequest> &rows) {
@@ -213,16 +205,17 @@ void ChunkRequestManager::publish(std::vector<QueryRequest> &rows) {
   }
 }
 
-std::size_t ChunkRequestManager::end_batch() {
+std::size_t ChunkRequestManager::end_batch(ColumnarSpoolWriter &writer) {
   const auto epoch = batch_epoch_.fetch_add(1) + 1;
-  return drain(false, epoch);
+  return drain(false, epoch, writer);
 }
 
-std::size_t ChunkRequestManager::flush() {
-  return drain(true, batch_epoch_.load());
+std::size_t ChunkRequestManager::flush(ColumnarSpoolWriter &writer) {
+  return drain(true, batch_epoch_.load(), writer);
 }
 
-std::size_t ChunkRequestManager::drain(bool flushing, std::uint64_t epoch) {
+std::size_t ChunkRequestManager::drain(bool flushing, std::uint64_t epoch,
+                                       ColumnarSpoolWriter &writer) {
   std::vector<Work> ready;
   for (ChunkId chunk = 0; chunk < buckets_.size(); ++chunk) {
     if (auto work = detach_if_selected(chunk, flushing, epoch))
@@ -233,7 +226,7 @@ std::size_t ChunkRequestManager::drain(bool flushing, std::uint64_t epoch) {
            archive_.meta(b.chunk).file_offset;
   });
   for (auto &work : ready)
-    process(work);
+    process(work, writer);
   return ready.size();
 }
 
@@ -260,7 +253,7 @@ ChunkRequestManager::detach_if_selected(ChunkId chunk, bool flushing,
   return work;
 }
 
-void ChunkRequestManager::process(Work &work) {
+void ChunkRequestManager::process(Work &work, ColumnarSpoolWriter &writer) {
   std::sort(work.requests.begin(), work.requests.end(),
             [](const auto &a, const auto &b) {
               return a.reference_edge < b.reference_edge;
@@ -282,9 +275,8 @@ void ChunkRequestManager::process(Work &work) {
     // Preserve every request and every emitted colour; no deduplication.
     for (std::size_t i = first; i < last; ++i)
       for (const auto colour : colours)
-        writer_->append({work.requests[i].query_graph,
-                         work.requests[i].query_edge, reference_graph_,
-                         colour});
+        writer.append({work.requests[i].query_graph,
+                       work.requests[i].query_edge, reference_graph_, colour});
     first = last;
   }
 }
@@ -308,7 +300,7 @@ TbbCollectBuffers::TbbCollectBuffers(ChunkRequestManager &manager)
     : TbbCollectBuffers(manager, Options{}) {}
 
 TbbCollectBuffers::TbbCollectBuffers(ChunkRequestManager &manager,
-                                       Options options)
+                                     Options options)
     : manager_(manager), options_(options), arena_(options.max_concurrency),
       buffers_() {
   buffers_.reserve(options.max_concurrency);

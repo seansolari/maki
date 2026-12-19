@@ -47,18 +47,31 @@ struct Fetcher {
 
 } // namespace interleave_detail
 
+template <InterleavingView T, typename Fn>
+void enumerate_match_range(T &obj, int64_t begin, int64_t end, Fn &&callback) {
+
+  using Callback = std::remove_cvref_t<Fn>;
+
+  interleave_detail::Fetcher<T, Callback>::fetch_range(
+      obj, begin, end, std::forward<Fn>(callback));
+}
+
 template <InterleavingView T>
-void fetch(query::TbbCollectBuffers &mgr, T &obj, query::QueryGraphId queryId) {
-  mgr.process_query(
-      oneapi::tbb::blocked_range<int64_t>(0, obj.size(),
-                                          obj.st().opts.grainSize),
-      [&](const oneapi::tbb::blocked_range<int64_t> &r,
-          query::TbbCollectBuffers::LocalBuffer &buffer) -> void {
-        auto submitter = [&](std::size_t q, std::size_t r) -> void {
-          buffer.submit(r, queryId, q);
+void collect_matches(query::TbbCollectBuffers &collector, T &obj,
+                     query::QueryGraphId query_id) {
+
+  using Range = oneapi::tbb::blocked_range<std::int64_t>;
+
+  Range range(0, static_cast<std::int64_t>(obj.size()),
+              obj.st().opts.grainSize);
+
+  collector.search_and_publish(
+      range,
+      [&](const Range &r, query::TbbCollectBuffers::LocalBuffer &buffer) {
+        auto submit = [&](std::size_t query_edge, std::size_t reference_edge) {
+          buffer.submit(reference_edge, query_id, query_edge);
         };
-        interleave_detail::Fetcher<T, decltype(submitter)>::fetch_range(
-            obj, r.begin(), r.end(), submitter);
-        buffer.publish();
+
+        enumerate_match_range(obj, r.begin(), r.end(), std::move(submit));
       });
 }
